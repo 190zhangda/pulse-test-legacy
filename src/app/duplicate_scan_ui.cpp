@@ -79,6 +79,9 @@ void RunDuplicateSearch(AppState& s, const std::vector<std::wstring>& roots) {
     index::ContentSearchRequest request;
     request.generation = session.generation;
     request.mode = index::ContentSearchMode::Duplicates;
+    // The Settings page tidies folders: two names that are hard links of one
+    // file still leave two rows, so the extra name can be removed.
+    request.include_hardlink_names = true;
     request.maximum_hits = 10000;
     request.roots = roots;
     request.root = roots.front();

@@ -78,6 +78,9 @@ std::vector<uint8_t> RequestPayload(const ContentSearchRequest& request) {
     // roots.front() in the root field; without this bit the agent would read
     // it back as a scope and drop the other folders.
     if (request.mode == ContentSearchMode::Content && request.root.empty() && !request.roots.empty()) flags |= 16u;
+    // 32: a duplicate scan lists hard-link names as separate rows. The Settings
+    // page removes extra names, so the same file under two names is a result.
+    if (request.include_hardlink_names) flags |= 32u;
     writer.PutU32(flags);
     writer.PutU64(request.maximum_file_bytes);
     writer.PutU32(static_cast<uint32_t>(request.maximum_hits));

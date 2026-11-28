@@ -5,6 +5,7 @@
 #include "../common/runtime_log.h"
 
 #include <algorithm>
+#include <cwctype>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -55,6 +56,44 @@ public:
 private:
     std::unordered_set<std::wstring> keys_;
 };
+
+// A name Windows made for a copy: "file (2).md", "file（3）.md",
+// "file - Copy.md", "file 副本.md". A group that keeps one row keeps the
+// original name when there is one, so a cleaned folder stays readable.
+bool CopyName(const std::wstring& name) {
+    // A short parenthesised number anywhere in the name: Explorer inserts it
+    // before ".tar.gz" too. Four digits are usually a year, not a copy number.
+    for (size_t i = 0; i < name.size(); ++i) {
+        const wchar_t open = name[i];
+        if (open != L'(' && open != L'（') continue;
+        const wchar_t close = open == L'(' ? L')' : L'）';
+        size_t end = i + 1;
+        while (end < name.size() && std::iswdigit(name[end])) ++end;
+        if (end > i + 1 && end - (i + 1) <= 3 && end < name.size() && name[end] == close)
+            return true;
+    }
+    const size_t dot = name.find_last_of(L'.');
+    std::wstring stem = dot == std::wstring::npos ? name : name.substr(0, dot);
+    while (!stem.empty() && std::iswspace(stem.back())) stem.pop_back();
+    for (wchar_t& c : stem) c = static_cast<wchar_t>(std::towlower(c));
+    static constexpr const wchar_t* kMarks[] = {L"副本", L"拷贝", L"复制",
+                                                L" - copy", L"- copy", L"_copy", L" copy"};
+    for (const wchar_t* mark : kMarks)
+        if (stem.find(mark) != std::wstring::npos) return true;
+    return false;
+}
+
+// The row a group keeps unless the user picks another: the original name
+// first, then the newest, then the shorter path (stable for hard links, whose
+// timestamps are identical).
+bool BetterKeep(const DuplicateFile& left, const DuplicateFile& right) {
+    const bool left_copy = CopyName(left.name);
+    const bool right_copy = CopyName(right.name);
+    if (left_copy != right_copy) return !left_copy;
+    if (left.modified != right.modified) return left.modified > right.modified;
+    if (left.path.size() != right.path.size()) return left.path.size() < right.path.size();
+    return CompareStringOrdinal(left.path.c_str(), -1, right.path.c_str(), -1, TRUE) == CSTR_LESS_THAN;
+}
 
 } // namespace
 
@@ -220,11 +259,7 @@ void DuplicateScanSession::AppendHits(const std::vector<index::ContentHit>& hits
             group.files.push_back(std::move(pending->second));
             group.files.push_back(std::move(file));
             pending_groups_.erase(pending);
-            std::sort(group.files.begin(), group.files.end(),
-                      [](const DuplicateFile& left, const DuplicateFile& right) {
-                          if (left.modified != right.modified) return left.modified > right.modified;
-                          return left.path < right.path;
-                      });
+            std::sort(group.files.begin(), group.files.end(), BetterKeep);
             group_indices_[group.id] = groups.size();
             groups.push_back(std::move(group));
             changed = true;
@@ -232,21 +267,11 @@ void DuplicateScanSession::AppendHits(const std::vector<index::ContentHit>& hits
         }
 
         DuplicateGroup& group = groups[visible->second];
-        const std::wstring kept = group.keep_index < group.files.size()
-            ? group.files[group.keep_index].path : std::wstring{};
         group.files.push_back(std::move(file));
-        std::sort(group.files.begin(), group.files.end(),
-                  [](const DuplicateFile& left, const DuplicateFile& right) {
-                      if (left.modified != right.modified) return left.modified > right.modified;
-                      return left.path < right.path;
-                  });
+        std::sort(group.files.begin(), group.files.end(), BetterKeep);
+        // The best row leads until the user picks one after the scan; keep
+        // buttons are disabled while hits are still arriving.
         group.keep_index = 0;
-        for (size_t index = 0; index < group.files.size(); ++index) {
-            if (SamePath(group.files[index].path, kept)) {
-                group.keep_index = index;
-                break;
-            }
-        }
         changed = true;
     }
     if (changed) ++result_epoch;

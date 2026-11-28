@@ -69,6 +69,31 @@ void TestDeletedKeepers() {
     Check(session.groups.empty(), L"long path prefixes and separator styles do not preserve stale keepers");
 }
 
+void TestCopyNameKeeper() {
+    app::DuplicateScanSession session;
+    session.generation = 45;
+    index::ContentSearchProgress progress;
+    progress.generation = 45;
+    progress.done = true;
+    index::ContentHit copy, clean;
+    copy.path = L"C:\\scan\\file (2).md";
+    copy.name = L"file (2).md";
+    copy.group = 9;
+    copy.modified = 30;  // newer than the original on purpose
+    copy.size = 100;
+    clean.path = L"C:\\scan\\file.md";
+    clean.name = L"file.md";
+    clean.group = 9;
+    clean.modified = 20;
+    clean.size = 100;
+    session.ApplyUpdate(progress, {copy, clean});
+    ops::OpRequest request;
+    Check(session.BuildCleanupRequest(request, 0) && request.duplicate_groups.size() == 1 &&
+              request.duplicate_groups[0].keeper.path == clean.path &&
+              request.sources == std::vector<std::wstring>{copy.path},
+          L"a clean name is kept over a newer (2) copy");
+}
+
 void TestCleanupGuard() {
     namespace fs = std::filesystem;
     const fs::path root = fs::absolute(fs::path(__FILE__).parent_path().parent_path().parent_path() /
@@ -152,6 +177,7 @@ void TestCleanupGuard() {
 
 int wmain() {
     TestDeletedKeepers();
+    TestCopyNameKeeper();
     TestCleanupGuard();
     app::DuplicateScanSession session;
     Check(app::DuplicateScanSession::DefaultMinimumBytes(app::DuplicateScanScope::Folder) == 1024,

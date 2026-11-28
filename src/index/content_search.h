@@ -42,6 +42,10 @@ struct ContentSearchRequest {
     bool case_sensitive = false;
     bool whole_word = false;
     bool skip_system_locations = false;
+    // Duplicates: list every name, even when several names are hard links of
+    // one file. The Settings page cleans folders (one name per copy), so a
+    // hard link is a name to remove, not an identity to collapse.
+    bool include_hardlink_names = false;
     uint64_t minimum_file_bytes = 0;
     uint64_t maximum_file_bytes = 64ull * 1024ull * 1024ull;
     uint64_t maximum_document_bytes = 512ull * 1024ull * 1024ull;

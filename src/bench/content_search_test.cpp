@@ -222,6 +222,13 @@ int wmain(int argc, wchar_t** argv) {
     }
     Check(same_group == 2, L"hard links count as one duplicate identity");
     Check(empty_group == 2, L"empty duplicate files are reported");
+    request.include_hardlink_names = true;
+    hits = Search(request, progress);
+    same_group = 0;
+    for (const auto& hit : hits)
+        if (hit.size == duplicate.size()) ++same_group;
+    Check(same_group == 3, L"hard link names are listed when the scan asks for them");
+    request.include_hardlink_names = false;
 
     const std::vector<uint8_t> tiny{'x'};
     const std::vector<uint8_t> large(2048, 'y');
