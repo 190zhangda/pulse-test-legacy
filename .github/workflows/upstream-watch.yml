@@ -1,0 +1,88 @@
+name: upstream-watch
+
+# Official Pulse releases are not merged automatically: this workflow only
+# tells the owner that a newer upstream release exists, so the decision to
+# merge it (and rebuild the custom patch) stays with them.
+on:
+  schedule:
+    - cron: '0 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const current = fs.readFileSync('version.txt', 'utf8').trim().split('-')[0];
+            const release = await github.rest.repos.getLatestRelease({
+              owner: 'jimmgreen',
+              repo: 'pulse',
+            });
+            const tag = release.data.tag_name;
+            const latest = tag.replace(/^v/, '');
+            const parse = value => value.split('.').map(part => parseInt(part, 10) || 0);
+            const a = parse(latest);
+            const b = parse(current);
+            let newer = false;
+            for (let i = 0; i < Math.max(a.length, b.length); ++i) {
+              const left = a[i] || 0;
+              const right = b[i] || 0;
+              if (left !== right) {
+                newer = left > right;
+                break;
+              }
+            }
+            if (!newer) {
+              core.info(`up to date: ${current} >= ${latest}`);
+              return;
+            }
+
+            const { owner, repo } = context.repo;
+            const title = `[upstream] Pulse ${tag} is available`;
+            const body = [
+              `Official Pulse published **${tag}** on ${release.data.published_at}.`,
+              '',
+              `This custom build is on \`${current}\`.`,
+              `Release page: ${release.data.html_url}`,
+              '',
+              'Decide whether to merge it, then:',
+              '- [ ] Fetch the upstream tag and 3-way merge the files listed in custom-patch/',
+              '- [ ] Resolve conflicts and keep the custom features',
+              `- [ ] Bump version.txt (for example ${latest}-c1)`,
+              '- [ ] Push main and wait for build-pulse',
+            ].join('\n');
+
+            const open = await github.paginate(github.rest.issues.listForRepo, {
+              owner,
+              repo,
+              state: 'open',
+              per_page: 100,
+            });
+            const existing = open.find(issue => issue.title.startsWith('[upstream]'));
+            if (existing) {
+              await github.rest.issues.update({
+                owner,
+                repo,
+                issue_number: existing.number,
+                title,
+                body,
+              });
+              await github.rest.issues.createComment({
+                owner,
+                repo,
+                issue_number: existing.number,
+                body: `Still newer: upstream is now ${tag}.`,
+              });
+              core.info(`updated issue #${existing.number}`);
+            } else {
+              const created = await github.rest.issues.create({ owner, repo, title, body });
+              core.info(`created issue #${created.data.number}`);
+            }
