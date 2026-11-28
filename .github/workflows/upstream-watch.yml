@@ -58,31 +58,53 @@ jobs:
               '- [ ] Resolve conflicts and keep the custom features',
               `- [ ] Bump version.txt (for example ${latest}-c1)`,
               '- [ ] Push main and wait for build-pulse',
+              '',
+              'Close this issue if you decide not to merge; it stays closed for this tag.',
             ].join('\n');
 
-            const open = await github.paginate(github.rest.issues.listForRepo, {
+            const all = await github.paginate(github.rest.issues.listForRepo, {
               owner,
               repo,
-              state: 'open',
+              state: 'all',
               per_page: 100,
             });
-            const existing = open.find(issue => issue.title.startsWith('[upstream]'));
-            if (existing) {
+            const handled = all.find(issue => issue.title.includes(tag));
+            if (handled) {
+              if (handled.state === 'open' && (handled.title !== title || handled.body !== body)) {
+                await github.rest.issues.update({
+                  owner,
+                  repo,
+                  issue_number: handled.number,
+                  title,
+                  body,
+                });
+              }
+              core.info(`already handled ${tag} in #${handled.number} (${handled.state})`);
+              return;
+            }
+            const openOld = all.find(issue => issue.state === 'open' && issue.title.startsWith('[upstream]'));
+            if (openOld) {
               await github.rest.issues.update({
                 owner,
                 repo,
-                issue_number: existing.number,
+                issue_number: openOld.number,
                 title,
                 body,
               });
               await github.rest.issues.createComment({
                 owner,
                 repo,
-                issue_number: existing.number,
-                body: `Still newer: upstream is now ${tag}.`,
+                issue_number: openOld.number,
+                body: `Upstream moved to ${tag}.`,
               });
-              core.info(`updated issue #${existing.number}`);
+              core.info(`updated issue #${openOld.number}`);
             } else {
-              const created = await github.rest.issues.create({ owner, repo, title, body });
+              const created = await github.rest.issues.create({
+                owner,
+                repo,
+                title,
+                body,
+                assignees: [owner],
+              });
               core.info(`created issue #${created.data.number}`);
             }
