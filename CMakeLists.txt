@@ -277,7 +277,7 @@ add_executable(pulse_duplicate_scan_test
     src/bench/duplicate_scan_test.cpp
     src/ops/duplicate_cleanup_guard.cpp
     src/app/duplicate_scan.cpp)
-target_link_libraries(pulse_duplicate_scan_test PRIVATE ole32)
+target_link_libraries(pulse_duplicate_scan_test PRIVATE ole32 pulse_runtime_log)
 
 add_executable(pulse_drag_drop_test src/bench/drag_drop_test_main.cpp)
 target_link_libraries(pulse_drag_drop_test PRIVATE ole32 shell32 uuid user32)
